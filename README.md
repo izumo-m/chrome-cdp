@@ -249,7 +249,7 @@ status の各行:
 | --- | --- |
 | `host ip:` / `network:` | WSL のゲートウェイ IP。mirrored なら `network: mirrored` |
 | `ssh-tunnel:` | WSL の :9222 で待ち受けているのが ssh の転送か、その先が CDP に応答するか |
-| `mcp:` | このセッションの MCP の接続先。Claude Code の外から実行すると `?` になる |
+| `mcp:` | このセッションの MCP の接続先。Claude Code の外から実行すると `Claude Code セッション外` になる |
 | `relay:` | リレーが動いているか |
 | `chrome:` | Chrome のバージョン、または起動していない・別のプロセスが 9222 を使っている、など |
 

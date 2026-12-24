@@ -551,7 +551,7 @@ tunnel_line() {
 }
 
 # このスクリプトを実行している claude(祖先のプロセスで最初の claude)が起動した MCP chrome-devtools の接続先 URL。
-#   見つからなければ空。npx に exec する前の bash -c の引数($h のまま)は拾わない。
+#   claude の下で動いていなければ終了コード 2。MCP が見つからなければ空。npx に exec する前の bash -c の引数($h のまま)は拾わない。
 mcp_urls() {
     local pid=$$ comm out
     while [ "${pid:-0}" -gt 1 ]; do
@@ -559,7 +559,7 @@ mcp_urls() {
         [ "$comm" != claude ] || break
         pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ') || return 0
     done
-    [ "${pid:-0}" -gt 1 ] || return 0
+    [ "${pid:-0}" -gt 1 ] || return 2
     out=$(ps -o args= --ppid "$pid" 2>/dev/null) || return 0
     printf '%s\n' "$out" \
       | sed -n 's|.*chrome-devtools-mcp.* --browser-url=\(http://[0-9.]*:[0-9]*\).*|\1|p' | sort -u
@@ -568,8 +568,12 @@ mcp_urls() {
 # mcp: 行。MCP は起動時(セッションの開始・resume、/mcp での再接続)に接続先を決めるので、
 # その後で WSL の PORT の待ち受け(ssh の転送)が始まった・終わったときは、今起動し直したときの接続先も出す。
 mcp_line() {
-    local ip=$1 url now
-    url=$(mcp_urls)
+    local ip=$1 url now rc=0
+    url=$(mcp_urls) || rc=$?
+    if [ "$rc" = 2 ]; then
+        echo "mcp: Claude Code セッション外"
+        return
+    fi
     if [ -z "$url" ]; then
         echo "mcp: ? (このセッションの chrome-devtools のプロセスが見つからない)"
         return
@@ -587,11 +591,11 @@ mcp_line() {
     fi
     case "$url" in
         "http://127.0.0.1:$PORT") printf 'mcp: %s (WSL の 127.0.0.1。相手は ssh-tunnel: 行)' "$url" ;;
-        "http://$ip:$PORT") printf 'mcp: %s (リレー経由でこの Windows の Chrome)' "$url" ;;
+        "http://$ip:$PORT") printf 'mcp: %s' "$url" ;;
         *) printf 'mcp: %s (今のゲートウェイ IP でも 127.0.0.1 でもない)' "$url" ;;
     esac
     [ -z "$now" ] || [ "$now" = "$url" ] \
-      || printf '。今の状態とずれている(今起動し直すと %s に繋ぐ。/mcp で chrome-devtools を再接続してもらう)' "$now"
+      || printf ' 今の状態とずれている(今起動し直すと %s に繋ぐ。/mcp で chrome-devtools を再接続してもらう)' "$now"
     echo
 }
 

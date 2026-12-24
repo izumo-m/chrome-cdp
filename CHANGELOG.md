@@ -23,6 +23,8 @@
 
 ### 変更
 
+- status を Claude Code の外で実行したときの `mcp:` の行を、`?` から `Claude Code セッション外` にした。
+- status の `mcp:` の行で、リレー経由のときに付けていた `(リレー経由でこの Windows の Chrome)` を外した。
 - stop は、CDP で応答した Chrome 本体のプロセス ID が、設定したプロファイルの Chrome と一致するときだけ閉じる。
 - 9222 を別のプロファイルの Chrome が使っているとき、そのプロファイルを表示する。
 - start が Chrome を起動するとき、実行するコマンドを表示する。
