@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# chrome-cdp.sh <status|start [--no-relay]|stop|help> - Windows の Chrome を CDP 付きで起動し、NAT の WSL2 から使えるようにする
+# chrome-cdp.sh <status|start [--no-relay] [--extensions]|stop|help> - Windows の Chrome を CDP 付きで起動し、NAT の WSL2 から使えるようにする
 #
 #   Chrome の --remote-debugging-port は Windows の 127.0.0.1 でしか待ち受けないため、
 #   Windows 側に TCP リレー(cdp-relay.ps1)を立て、WSL のデフォルトゲートウェイ
@@ -19,7 +19,7 @@
 #   stop / status も 127.0.0.1 に直接繋ぐ)。
 #
 #   start は Chrome を --disable-extensions 付きで起動する(拡張機能の content script が画面の書き換えに
-#   反応して、操作のたびに数秒固まったことがある)。
+#   反応して、操作のたびに数秒固まったことがある)。start --extensions はこの引数を付けない。起動済みの Chrome には反映されない。
 #
 #   リレーと Chrome が動いているかは、TCP の一覧(netstat.exe)ではなく Windows のプロセスのコマンドラインで判定する
 #   (scan)。Windows によっては一覧から待ち受けの行が時々抜けるため(「状態の判定」のコメント)。stop は、CDP で
@@ -48,6 +48,7 @@ PORT=${CHROME_CDP_PORT:-$DEFAULT_PORT}
 CHROME_EXE=${CHROME_CDP_EXE:-$DEFAULT_CHROME_EXE}
 # USER_DATA_DIR と CHROME_ARGS は、%USERPROFILE% を cmd.exe で聞いてから init_paths で決める
 WIN_BASE='' USER_DATA_DIR='' CHROME_ARGS=()
+EXTENSIONS=0   # start --extensions で 1
 PROG=$(basename "$0")
 REPO_URL=https://github.com/izumo-m/chrome-cdp
 SCRIPT_DIR=$(dirname "$(realpath "$0")")
@@ -104,9 +105,10 @@ win_base() {
 }
 
 # start が Chrome に渡す引数。拡張機能は無効にする(拡張機能の content script が画面の書き換えに反応して、
-# 操作のたびに数秒固まったことがある)
+# 操作のたびに数秒固まったことがある)。start --extensions なら無効にしない
 set_chrome_args() {
-    CHROME_ARGS=(--remote-debugging-port="$PORT" --user-data-dir="$USER_DATA_DIR" --disable-extensions)
+    CHROME_ARGS=(--remote-debugging-port="$PORT" --user-data-dir="$USER_DATA_DIR")
+    [ "$EXTENSIONS" = 1 ] || CHROME_ARGS+=(--disable-extensions)
 }
 
 # USER_DATA_DIR(CHROME_CDP_USER_DATA_DIR、無ければ WIN_BASE\profile)と CHROME_ARGS を決める。
@@ -362,6 +364,7 @@ start_chrome() {
           || die "$USER_DATA_DIR の Chrome(win pid $OWN_PID)が 127.0.0.1:$PORT で CDP に応答しない。stop してから start し直す"
         if [ -n "$OWN_PID" ]; then
             echo "chrome: running"
+            [ "$EXTENSIONS" = 0 ] || echo "note: 起動済みの Chrome には --extensions は反映されない(反映するには stop してから start --extensions)"
             return
         fi
     elif [ -n "$OWN_PID" ]; then
@@ -422,14 +425,19 @@ close_chrome() {
 }
 
 do_start() {
-    local relay=1 ip="" again=start
-    case "${1:-}" in
-        '') ;;
-        --no-relay) relay=0; again="start --no-relay" ;;
-        *) usage "start の不明なオプション: $1" ;;
-    esac
+    local relay=1 ip="" again=start opt ext=""
+    for opt; do
+        case $opt in
+            --no-relay) relay=0 ;;
+            --extensions) EXTENSIONS=1; ext=" --extensions" ;;
+            *) usage "start の不明なオプション: $opt" ;;
+        esac
+    done
+    set_chrome_args
+    [ "$relay" = 1 ] || again="start --no-relay"
+    again+=$ext
     if [ "$relay" = 1 ] && is_mirrored; then
-        relay=0; again=start
+        relay=0; again="start$ext"
         echo "network: mirrored(127.0.0.1 が Windows と共通なのでリレーは立てない)"
     fi
     if [ "$relay" = 1 ]; then
@@ -671,7 +679,7 @@ do_status() {
 # 使い方の誤り。理由(あれば)と短い使い方を標準エラーに出して、終了コード 2 で終える
 usage() {
     [ -z "${1:-}" ] || echo "error: $1" >&2
-    echo "usage: $PROG <status|start [--no-relay]|stop|help>" >&2
+    echo "usage: $PROG <status|start [--no-relay] [--extensions]|stop|help>" >&2
     echo "詳しくは $PROG --help" >&2
     exit 2
 }
@@ -711,10 +719,12 @@ WSL が NAT なら、Windows 側に TCP リレーを立てて <ゲートウェ�
   status            リレー・Chrome・ssh の転送・このセッションの MCP の接続状態を表示する
   start             リレーと Chrome を起動する(起動済みの部分は何もしない)
   start --no-relay  リレーに触らず Chrome だけ起動する(この Windows から ssh -R で転送するとき)
+  start --extensions
+                    拡張機能を有効にして Chrome を起動する(--no-relay と併用できる。起動済みの Chrome には反映されない)
   stop              Chrome を Browser.close で正常終了させ、リレーを止める
   help              このヘルプを表示する(-h、--help も同じ)
 
-start は Chrome を次のコマンドで起動する(起動していないときだけ):
+start は Chrome を次のコマンドで起動する(起動していないときだけ。--extensions なら --disable-extensions は付けない):
   $(quote_cmd "$CHROME_EXE" "${CHROME_ARGS[@]}")
 
 環境変数:
@@ -741,7 +751,7 @@ for arg in "$@"; do
 done
 case "${1:-}" in
     status) [ $# -le 1 ] || usage "status は引数を取らない"; init_paths; do_status ;;
-    start)  [ $# -le 2 ] || usage "start の引数が多い"; init_paths; do_start "${2:-}" ;;
+    start)  init_paths; do_start "${@:2}" ;;
     stop)   [ $# -le 1 ] || usage "stop は引数を取らない"; init_paths; do_stop ;;
     help)   show_help ;;
     '')     usage ;;

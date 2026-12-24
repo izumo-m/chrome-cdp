@@ -95,6 +95,13 @@ status は読み込んだ時点のもの。start / stop の前、resume した�
   (`console.log(...)` で出してもらえば取れる)。ページ上の値は `evaluate_script` で自分で読める。
 - DevTools をウィンドウ内にドッキングしていると、スクリーンショットのビューポートがその分狭い。
 
+## 拡張機能を使う
+
+start は拡張機能を無効にして Chrome を起動する。ユーザーに拡張機能を使いたいと頼まれたときだけ、
+`start --extensions`(転送用なら `start --no-relay --extensions`)で起動する。起動済みの Chrome には反映されないので、
+その場合は `stop` してから起動し直す(stop は Chrome を閉じるので、ユーザーに確認してから行う)。
+拡張機能は専用プロファイルにインストールしたものだけが使える。
+
 ## 停止
 
 `${CLAUDE_SKILL_DIR}/scripts/chrome-cdp.sh stop` で Chrome を `Browser.close` で正常終了させ、リレーを止める。

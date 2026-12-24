@@ -239,6 +239,7 @@ WSL が NAT で localhost の転送が有効(既定)なら、転送している�
 ~/.claude/skills/chrome-cdp/scripts/chrome-cdp.sh status            # 状態を表示する
 ~/.claude/skills/chrome-cdp/scripts/chrome-cdp.sh start             # リレーと Chrome を起動する(起動済みの部分は何もしない)
 ~/.claude/skills/chrome-cdp/scripts/chrome-cdp.sh start --no-relay  # Chrome だけ起動する(ssh の転送用)
+~/.claude/skills/chrome-cdp/scripts/chrome-cdp.sh start --extensions  # 拡張機能を有効にして起動する
 ~/.claude/skills/chrome-cdp/scripts/chrome-cdp.sh stop              # Chrome を正常終了させ、リレーを止める
 ~/.claude/skills/chrome-cdp/scripts/chrome-cdp.sh --help            # 使い方・環境変数の今の値・終了コードを表示する
 ```
@@ -288,6 +289,8 @@ Claude Code から使うときは、`~/.claude/settings.json` の `env` に書�
   ログは WSL の `/tmp/chrome-cdp-relay.log`。
 - Chrome は拡張機能を無効にして起動する(拡張機能の content script が画面の書き換えに反応して、
   操作のたびに数秒固まったことがあるため)。
+  拡張機能を使うときは `start --extensions` で起動する(起動済みなら `stop` してから)。専用プロファイルに
+  インストールした拡張機能が有効になる。
 
 脆弱性の報告については [SECURITY.md](SECURITY.md) を見てほしい。
 
