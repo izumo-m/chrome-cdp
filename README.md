@@ -160,7 +160,7 @@ clone した `~/.claude/skills/chrome-cdp/README.md` のこの節を読み直し
    ```
 
    `relay:` と `chrome:` の行が出れば準備できている。`error:` が出たら、その内容をユーザーに伝える。
-   `mcp:` の行は、この時点では `?` でよい(MCP は Claude Code を起動し直すと動く)。
+   `mcp:` の行は、この時点では `未起動` でよい(MCP は Claude Code を起動し直すと動く)。
 
 6. ユーザーに次のことを伝えて終える。
 
@@ -249,7 +249,7 @@ status の各行:
 | --- | --- |
 | `host ip:` / `network:` | WSL のゲートウェイ IP。mirrored なら `network: mirrored` |
 | `ssh-tunnel:` | WSL の :9222 で待ち受けているのが ssh の転送か、その先が CDP に応答するか |
-| `mcp:` | このセッションの MCP の接続先。Claude Code の外から実行すると `Claude Code セッション外` になる |
+| `mcp:` | このセッションの MCP が Chrome に繋がっているか(`接続済み` / `未接続` / `未起動`)と接続先。MCP は最初のツール呼び出しで繋ぐ。Claude Code の外から実行すると `Claude Code セッション外` になる |
 | `relay:` | リレーが動いているか |
 | `chrome:` | Chrome のバージョン、または起動していない・別のプロセスが 9222 を使っている、など |
 

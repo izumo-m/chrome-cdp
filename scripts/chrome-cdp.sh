@@ -32,7 +32,7 @@
 #   WSL の 127.0.0.1:PORT に、いなければこのリレーに繋ぐ。待ち受けているのは普通、ssh でログインしてきた
 #   端末の Chrome を ssh -R PORT:127.0.0.1:PORT で WSL に転送したもの。status の ssh-tunnel: 行は
 #   WSL の PORT で待ち受けているのが ssh の転送かどうかとその先が CDP に応答するかを、mcp: 行は
-#   このセッションの MCP の実際の接続先を出す。
+#   このセッションの MCP が Chrome に繋がっているかと接続先を出す。
 #   skill chrome-cdp の一部で、リレー本体は同じディレクトリの cdp-relay.ps1。
 #
 
@@ -550,38 +550,74 @@ tunnel_line() {
     fi
 }
 
-# このスクリプトを実行している claude(祖先のプロセスで最初の claude)が起動した MCP chrome-devtools の接続先 URL。
-#   claude の下で動いていなければ終了コード 2。MCP が見つからなければ空。npx に exec する前の bash -c の引数($h のまま)は拾わない。
-mcp_urls() {
-    local pid=$$ comm out
+# このスクリプトを実行している claude(祖先のプロセスで最初の claude)が起動した MCP chrome-devtools の
+#   プロセス(子孫を含む)を "PID 引数" の行で出す。claude の下で動いていなければ終了コード 2。MCP が無ければ空。
+#   子の引数は先頭を見る(途中に chrome-devtools-mcp を含むだけのシェルや、npx に exec する前の bash -c を拾わない)。
+mcp_procs() {
+    local pid=$$ comm table
     while [ "${pid:-0}" -gt 1 ]; do
         comm=$(ps -o comm= -p "$pid" 2>/dev/null) || return 0
         [ "$comm" != claude ] || break
         pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ') || return 0
     done
     [ "${pid:-0}" -gt 1 ] || return 2
-    out=$(ps -o args= --ppid "$pid" 2>/dev/null) || return 0
-    printf '%s\n' "$out" \
-      | sed -n 's|.*chrome-devtools-mcp.* --browser-url=\(http://[0-9.]*:[0-9]*\).*|\1|p' | sort -u
+    table=$(ps -e -o pid= -o ppid= -o args= 2>/dev/null) || return 0
+    printf '%s\n' "$table" | awk -v root="$pid" '
+        { p = $1; parent[p] = $2; $1 = ""; $2 = ""; sub(/^ +/, ""); args[p] = $0 }
+        END {
+            for (p in args) {
+                for (q = p; (q in parent) && parent[q] != root; q = parent[q]) ;
+                if ((q in parent) && args[q] ~ /^(npm exec |sh -c .?|node ([^ ]*\/)?)?chrome-devtools(-mcp)?([^a-z-]|$)/)
+                    print p, args[p]
+            }
+        }'
 }
 
-# mcp: 行。MCP は起動時(セッションの開始・resume、/mcp での再接続)に接続先を決めるので、
-# その後で WSL の PORT の待ち受け(ssh の転送)が始まった・終わったときは、今起動し直したときの接続先も出す。
+# mcp: 行。MCP が Chrome への TCP 接続を張っているかと、接続先を出す。MCP は最初のツール呼び出しで繋ぐ。
+#   接続先は、繋がっていれば接続の相手、いなければ起動時の引数(--browser-url)。chrome-devtools-mcp は自分の
+#   プロセス名を書き換えるので、引数は npx などの親プロセスが残っていないと読めない。
+#   接続先は起動時(セッションの開始・resume、/mcp での再接続)に決まるので、その後で WSL の PORT の待ち受け
+#   (ssh の転送)が始まった・終わったときは、今起動し直したときの接続先も出す。
 mcp_line() {
-    local ip=$1 url now rc=0
-    url=$(mcp_urls) || rc=$?
+    local ip=$1 procs url pids conns peer='' state note='' now rc=0
+    procs=$(mcp_procs) || rc=$?
     if [ "$rc" = 2 ]; then
         echo "mcp: Claude Code セッション外"
         return
     fi
-    if [ -z "$url" ]; then
-        echo "mcp: ? (このセッションの chrome-devtools のプロセスが見つからない)"
+    if [ -z "$procs" ]; then
+        echo "mcp: 未起動 (/mcp で chrome-devtools を再接続する)"
         return
     fi
+    url=$(printf '%s\n' "$procs" \
+      | sed -n 's|.* --browser-url=\(http://[0-9.]*:[0-9]*\).*|\1|p' | sort -u)
     if [ "$(printf '%s\n' "$url" | wc -l)" -gt 1 ]; then
-        echo "mcp: ? (接続先が複数ある: $(printf '%s\n' "$url" | paste -sd ' '))"
+        echo "mcp: 不明 (接続先が複数ある: $(printf '%s\n' "$url" | paste -sd ' '))"
         return
     fi
+    if ! conns=$(ss -tnpH state established "( dport = :$PORT )" 2>/dev/null); then
+        echo "mcp: 不明 (ss で接続を調べられない)"
+        return
+    fi
+    pids=$(printf '%s\n' "$procs" | awk '{print $1}' | paste -sd '|')
+    peer=$(printf '%s\n' "$conns" | grep -E "pid=($pids)," | awk '{print $4}' | head -n 1) || peer=''
+    state=未接続
+    if [ -n "$peer" ]; then
+        state=接続済み
+        url=http://$peer
+    fi
+    if [ -z "$url" ]; then
+        echo "mcp: $state"
+        return
+    fi
+    case "$url" in
+        "http://127.0.0.1:$PORT") note='。相手は ssh-tunnel: 行' ;;
+        "http://$ip:$PORT") ;;
+        *) note='。今のゲートウェイ IP でも 127.0.0.1 でもない' ;;
+    esac
+    [ -n "$peer" ] || url="接続先 $url"
+    printf 'mcp: %s (%s%s)' "$state" "$url" "$note"
+    url=${url#接続先 }
     if ! now=$(ss -ltnH "sport = :$PORT" 2>/dev/null); then
         now=''   # 判定できないので比べない
     elif [ -n "$now" ]; then
@@ -589,11 +625,6 @@ mcp_line() {
     else
         now=http://$ip:$PORT
     fi
-    case "$url" in
-        "http://127.0.0.1:$PORT") printf 'mcp: %s (WSL の 127.0.0.1。相手は ssh-tunnel: 行)' "$url" ;;
-        "http://$ip:$PORT") printf 'mcp: %s' "$url" ;;
-        *) printf 'mcp: %s (今のゲートウェイ IP でも 127.0.0.1 でもない)' "$url" ;;
-    esac
     [ -z "$now" ] || [ "$now" = "$url" ] \
       || printf ' 今の状態とずれている(今起動し直すと %s に繋ぐ。/mcp で chrome-devtools を再接続してもらう)' "$now"
     echo
@@ -677,7 +708,7 @@ WSL が NAT なら、Windows 側に TCP リレーを立てて <ゲートウェ�
 (mirrored なら立てない)。
 
 コマンド:
-  status            リレー・Chrome・ssh の転送・このセッションの MCP の接続先を表示する
+  status            リレー・Chrome・ssh の転送・このセッションの MCP の接続状態を表示する
   start             リレーと Chrome を起動する(起動済みの部分は何もしない)
   start --no-relay  リレーに触らず Chrome だけ起動する(この Windows から ssh -R で転送するとき)
   stop              Chrome を Browser.close で正常終了させ、リレーを止める
